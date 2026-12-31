@@ -1,0 +1,185 @@
+# 探路者接口文档
+
+探路者（Pathfinder）是最终幻想 14 的卫月插件，能自己把角色带到某个地方：走、骑、飞、潜水、换图、传送、进住宅区、换服务器都会。
+
+这里写的是**别的插件怎么叫它**。你只要说去哪，怎么去由它决定。
+
+- 接口版本：`1`，探路者 0.2.0.0 起可用
+- 懒得看完：把 [PathfinderClient.cs](PathfinderClient.cs) 放进你的项目，直接用
+
+## 让玩家装上探路者
+
+在卫月的自定义插件库里加上这个地址，然后在 `/xlplugins` 里搜索“探路者”：
+
+```text
+https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginmaster.json
+```
+
+## 先看个例子
+
+用的是卫月的插件互通（IPC）。不用引用探路者的程序，参数和结果都是普通类型。
+
+```csharp
+using System.Numerics;
+using Dalamud.Plugin;
+
+public static class Example
+{
+    public static string Go(IDalamudPluginInterface pluginInterface)
+    {
+        var goTo = pluginInterface.GetIpcSubscriber<uint, Vector3, string>("Pathfinder.GoTo");
+
+        // 去红玉海（区域 613）的这个位置。返回空字符串就是出发了，不然是走不了的原因。
+        return goTo.InvokeFunc(613, new Vector3(350, -119, -231));
+    }
+}
+```
+
+所有名字前面都有 `Pathfinder.`，下面的表里省略了。
+
+## 用之前要知道的
+
+- **在游戏主线程里调用。** `Framework.Update`、界面绘制、命令里都可以；自己开的线程里不行，要用 `framework.RunOnFrameworkThread` 转过去。
+- **玩家没装探路者时，调用会抛 `IpcNotReadyError`**，要接住。[PathfinderClient.cs](PathfinderClient.cs) 已经接好了。
+- **返回空只代表出发了，不代表到得了。** 算路在后台做，到没到要等 `Finished`。
+- 副本里不走。
+- 玩家可以在探路者的设置里关掉「允许其他插件使用探路者」，关掉后都会被拒绝。
+- 玩家设了传送费上限的话，你叫的这一趟也照样受限。
+- 它会按方向键。别和 vnavmesh 这类也会走路的功能同时用，两边会抢。
+
+## 叫它走
+
+结果都是 `string`：空的是出发了，不然是走不了的原因。
+
+| 名字 | 参数 | 做什么 |
+|---|---|---|
+| `GoToFlag` | 无 | 去玩家在地图上插的旗 |
+| `GoTo` | `uint` 区域，`Vector3` 位置 | 去这个位置。有高度，桥上桥下分得清 |
+| `GoToPoint` | `uint` 区域，`Vector2` 平面位置 | 只知道平面位置时用，`X` 是世界坐标的 X，`Y` 是世界坐标的 Z。上下有好几层时，去最好走的那层 |
+| `GoToPlot` | `uint` 住宅区，`int` 第几区，`int` 几号，`uint` 服务器 | 去住宅区。区是 1 到 30，号是 1 到 60，号填 0 就只到那一区；服务器填 0 就是不换 |
+| `GoToWorld` | `uint` 服务器 | 只换服务器。要和现在在同一个大区 |
+| `Stop` | 无 | 停下。只停得了你自己叫的那一趟 |
+
+正在走的时候可以再叫一次，它会改去新的地方。
+
+## 问它
+
+| 名字 | 结果 | 意思 |
+|---|---|---|
+| `Version` | `int` | 接口版本，现在是 1 |
+| `Ready` | `bool` | 现在能不能叫：进了游戏、不在副本里、玩家允许其他插件使用。不包括“有没有别人正在用” |
+| `Travelling` | `bool` | 是不是正在赶路，不管谁叫的 |
+| `Asker` | `string` | 这一趟是哪个插件叫的；玩家自己点的，或者没在赶路，是空的 |
+| `Status` | `string` | 正在做什么，或者上一趟怎么结束的。给人看的中文 |
+| `Steps` | `string[]` | 这一趟分哪几步，例如“飞 345 米”。还在算路、或者没在赶路时是空的 |
+| `Step` | `int` | 正在做第几步，从 0 数起；没在赶路是 -1。全部做完的那一刻会等于 `Steps` 的长度 |
+| `Seconds` | `float` | 大约还要几秒；还不知道、或者没在赶路是 -1 |
+
+## 它会告诉你
+
+| 名字 | 参数 | 什么时候 |
+|---|---|---|
+| `Finished` | `bool` 到没到，`string` 怎么结束的 | 每一趟结束时，包括玩家自己点的，和中途改去别处的 |
+
+要注意三点：
+
+- **怎么认出是自己那一趟**：叫它走、返回空以后，下一次 `Finished` 就是你的。别的插件和你抢不了，见下面“谁说了算”。
+- 你在路上又叫了一次时，前一趟会先结束，`Finished(false, "改去别处了")` 在你那次调用**返回之前**就会来。
+- 收到 `Finished` 想接着去下一处，**等下一帧再叫**，不要在回调里直接叫。
+
+探路者自己被关掉时不会发 `Finished`，再调用会抛 `IpcNotReadyError`。
+
+## 谁说了算
+
+- 玩家自己点的那一趟，插件改不了，也停不了。
+- 一个插件叫的那一趟，别的插件改不了，也停不了。
+- 玩家随时可以停下，或者自己改去别处。
+
+被拒绝时返回的是“玩家自己正在用”或者“某某插件 正在用”。
+
+## 常见的原因
+
+这些字是给人看的，以后可能会改，**不要拿它来判断**。要判断就看是不是空的，或者 `Finished` 的第一个参数。
+
+| 返回的字 | 意思 |
+|---|---|
+| 玩家在探路者的设置里没有允许其他插件使用 | 设置里关掉了 |
+| 要在游戏主线程里调用 | 在别的线程里叫了 |
+| 在副本里，出来再走 | |
+| 手上有事（制作、采集、交易或搬东西），做完再走 | |
+| 地图上没有插旗…… | 叫了 `GoToFlag`，但没有旗 |
+| 旗子在住宅区，先选去第几区 | 改用 `GoToPlot` |
+| 没有这一区或这个号 | `GoToPlot` 的参数不对 |
+| 去不了这个服务器 | 不在同一个大区，或者没有这个编号 |
+| 在队伍里换不了服务器，先退队 | |
+| 出错了 | 探路者自己出错，详细的在卫月日志里 |
+
+## 编号从哪来
+
+- **区域**：游戏表 `TerritoryType` 的行号，和 `IClientState.TerritoryType` 一样。
+- **位置**：世界坐标，和 `IGameObject.Position` 一样，不是地图上写的 X、Y。
+- **服务器**：游戏表 `World` 的行号。
+- **住宅区**：
+
+| 编号 | 住宅区 |
+|---|---|
+| 339 | 海雾村 |
+| 340 | 薰衣草苗圃 |
+| 341 | 高脚孤丘 |
+| 641 | 白银乡 |
+| 979 | 穹顶皓天 |
+
+## 用现成的封装
+
+[PathfinderClient.cs](PathfinderClient.cs) 把上面的接口都包好了：没装探路者时返回原因，不会抛异常；`Finished` 只在你自己叫的那一趟结束时才来。
+
+```csharp
+using System;
+using Dalamud.Plugin;
+
+public sealed class ClientExample : IDisposable
+{
+    private readonly PathfinderClient pathfinder;
+
+    public ClientExample(IDalamudPluginInterface pluginInterface)
+    {
+        pathfinder = new PathfinderClient(pluginInterface);
+        pathfinder.Finished += OnFinished;
+    }
+
+    public void GoHome()
+    {
+        // 白银乡 12 区 32 号，不换服务器
+        if (pathfinder.GoToPlot(641, 12, 32) is { } why)
+        {
+            // 没走成，why 是原因，可以写给玩家看
+        }
+    }
+
+    private void OnFinished(bool arrived, string how)
+    {
+        // arrived 是到没到
+    }
+
+    public void Dispose()
+    {
+        pathfinder.Finished -= OnFinished;
+        pathfinder.Dispose();
+    }
+}
+```
+
+## 版本约定
+
+- 只是多加接口，`Version` 不变。
+- 改了已有接口的名字、参数或结果，`Version` 加一，并写在这里。
+
+## 现在的状况
+
+- 国服可用，DACT 的狩猎情报已经用这套接口带路。
+- 国际服只核对过程序能对上，没有在游戏里跑过。
+- 遇到不对的地方，请在这个库提 issue。
+
+## 许可
+
+这个库里的文档和代码用 [MIT 许可证](LICENSE)，可以直接放进你的插件。探路者插件本身不在这个许可范围内。
