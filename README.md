@@ -15,6 +15,18 @@
 https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginmaster.json
 ```
 
+## 2026-12-31：内部名换了
+
+官方插件库里有个别人的插件也叫 `Pathfinder`，所以探路者从 0.4.0.0 起：
+
+| | 以前 | 现在 |
+|---|---|---|
+| 内部名（`InternalName`） | `Pathfinder` | `Wayfinder` |
+| 聊天命令 | `/pathfinder` | `/wayfinder` |
+| 接口的名字 | `Pathfinder.` 开头 | **没有变**，还是 `Pathfinder.` 开头 |
+
+已经写好的调用不用改。只有一种情况要改：你的代码里拿内部名判断玩家装没装探路者，见下面“怎么判断玩家装没装”。
+
 ## 先看个例子
 
 用的是卫月的插件互通（IPC）。不用引用探路者的程序，参数和结果都是普通类型。
@@ -46,6 +58,28 @@ public static class Example
 - 玩家可以在探路者的设置里关掉「允许其他插件使用探路者」，关掉后都会被拒绝。
 - 玩家设了传送费上限的话，你叫的这一趟也照样受限。
 - 它会按方向键。别和 vnavmesh 这类也会走路的功能同时用，两边会抢。
+
+## 怎么判断玩家装没装
+
+**能不能用，看接口就行，不要看内部名**：调用 `Pathfinder.Version`，拿得到就是装了而且开着，抛 `IpcNotReadyError` 就是用不了。用 [PathfinderClient.cs](PathfinderClient.cs) 的话，`Version` 大于 0 就是能用。
+
+想再分清是“没装”还是“装了没开”，才需要看内部名：
+
+```csharp
+using System.Linq;
+using Dalamud.Plugin;
+
+public static class PathfinderPresence
+{
+    /// <summary>装了探路者，不管开没开。</summary>
+    public static bool Installed(IDalamudPluginInterface pluginInterface)
+    {
+        return pluginInterface.InstalledPlugins.Any(plugin => plugin.InternalName == "Wayfinder");
+    }
+}
+```
+
+不要再认 `Pathfinder`：玩家装的可能是官方库里那个同名的插件。
 
 ## 叫它走
 
