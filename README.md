@@ -17,13 +17,13 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 
 ## 2026-12-31：内部名换了
 
-官方插件库里有个别人的插件也叫 `Pathfinder`，所以探路者从 0.4.0.0 起：
+`Pathfinder` 和 `Wayfinder` 都有别人的插件在用，所以探路者从 0.4.0.1 起换成了 `TanLuZhe`，以后就用这个：
 
-| | 以前 | 现在 |
-|---|---|---|
-| 内部名（`InternalName`） | `Pathfinder` | `Wayfinder` |
-| 聊天命令 | `/pathfinder` | `/wayfinder` |
-| 接口的名字 | `Pathfinder.` 开头 | **没有变**，还是 `Pathfinder.` 开头 |
+| | 0.3.2.0 | 0.4.0.0 | 0.4.0.1 起 |
+|---|---|---|---|
+| 内部名（`InternalName`） | `Pathfinder` | `Wayfinder` | `TanLuZhe` |
+| 聊天命令 | `/pathfinder` | `/wayfinder` | `/findaway` |
+| 接口的名字 | `Pathfinder.` 开头 | 没有变 | **没有变**，还是 `Pathfinder.` 开头 |
 
 已经写好的调用不用改。只有一种情况要改：你的代码里拿内部名判断玩家装没装探路者，见下面“怎么判断玩家装没装”。
 
@@ -74,12 +74,12 @@ public static class PathfinderPresence
     /// <summary>装了探路者，不管开没开。</summary>
     public static bool Installed(IDalamudPluginInterface pluginInterface)
     {
-        return pluginInterface.InstalledPlugins.Any(plugin => plugin.InternalName == "Wayfinder");
+        return pluginInterface.InstalledPlugins.Any(plugin => plugin.InternalName == "TanLuZhe");
     }
 }
 ```
 
-不要再认 `Pathfinder`：玩家装的可能是官方库里那个同名的插件。
+不要再认 `Pathfinder` 和 `Wayfinder`：玩家装的可能是别人那个同名的插件。
 
 ## 叫它走
 
@@ -127,7 +127,7 @@ public static class PathfinderPresence
 
 - 玩家自己点的那一趟，插件改不了，也停不了。
 - 一个插件叫的那一趟，别的插件改不了，也停不了。
-- 玩家随时可以停下，或者自己改去别处。
+- 玩家随时可以停下，或者自己改去别处。玩家自己停下的命令是 `/findaway stop`，要写进你的帮助里的话请写这个。
 
 被拒绝时返回的是“玩家自己正在用”或者“某某插件 正在用”。
 
