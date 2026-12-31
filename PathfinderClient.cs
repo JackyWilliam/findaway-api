@@ -1,4 +1,4 @@
-// 探路者接口的现成封装，可以直接放进你的插件。用法见 https://github.com/JackyWilliam/Pathfinder-API
+// 探路者接口的现成封装，可以直接放进你的插件。用法见 https://github.com/JackyWilliam/findaway-api
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 肥肥皇帝
 
