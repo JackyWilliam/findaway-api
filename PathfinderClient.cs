@@ -62,7 +62,7 @@ public sealed class PathfinderClient : IDisposable
     /// <summary>接口版本；没装探路者为 0。</summary>
     public int Version => Look(version.InvokeFunc, 0);
 
-    /// <summary>现在能不能叫：进了游戏、不在副本里、玩家允许其他插件使用。</summary>
+    /// <summary>现在能不能叫：进了游戏、不在副本里（新月岛这类野外图不算副本）、玩家允许其他插件使用。</summary>
     public bool Ready => Look(ready.InvokeFunc, false);
 
     /// <summary>是不是正在赶路，不管谁叫的。</summary>
