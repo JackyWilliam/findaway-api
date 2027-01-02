@@ -6,6 +6,7 @@
 
 - 接口版本：`1`，探路者 0.2.0.0 起可用
 - 懒得看完：把 [PathfinderClient.cs](PathfinderClient.cs) 放进你的项目，直接用
+- 要在副本里用：另外一套，探路者 0.5.6.0 起可用，见[副本里](#副本里)，封装是 [PathfinderDuty.cs](PathfinderDuty.cs)
 
 ## 让玩家装上探路者
 
@@ -54,7 +55,7 @@ public static class Example
 - **在游戏主线程里调用。** `Framework.Update`、界面绘制、命令里都可以；自己开的线程里不行，要用 `framework.RunOnFrameworkThread` 转过去。
 - **玩家没装探路者时，调用会抛 `IpcNotReadyError`**，要接住。[PathfinderClient.cs](PathfinderClient.cs) 已经接好了。
 - **返回空只代表出发了，不代表到得了。** 算路在后台做，到没到要等 `Finished`。
-- 副本里不走。优雷卡、博兹雅、新月岛、云冠群岛、宇宙探索、无名岛这类野外图可以（0.4.2.0 起），但只能去同一张图里的地方，不会把玩家传送出去。
+- 下面“叫它走”的那几个，在副本里不走，副本里要用[另外一套](#副本里)。优雷卡、博兹雅、新月岛、云冠群岛、宇宙探索、无名岛这类野外图不算副本（0.4.2.0 起），但只能去同一张图里的地方，不会把玩家传送出去。
 - 玩家可以在探路者的设置里关掉「允许其他插件使用探路者」，关掉后都会被拒绝。
 - 玩家设了传送费上限的话，你叫的这一趟也照样受限。
 - 它会按方向键。别和 vnavmesh 这类也会走路的功能同时用，两边会抢。
@@ -125,6 +126,78 @@ public static class PathfinderPresence
 
 探路者自己被关掉时不会发 `Finished`，再调用会抛 `IpcNotReadyError`。
 
+## 副本里
+
+探路者 0.5.6.0 起，哪个插件都能叫它在副本里走到一点。**能不能走看玩家自己**，两样都要有：
+
+1. 登录着 RAccount，也就是 DACT 的账号。DACT 登录着就行；没有的在探路者的设置里登录或者注册。
+2. 在探路者的设置里同意“我已知悉副本内使用有风险，若导致封号后果自负”。
+
+少一样，`WalkTo` 就返回原因，里面写着去哪里开，**原样给玩家看就好**。请不要替玩家去点同意。
+
+| 名字 | 参数 | 结果 | 做什么 |
+|---|---|---|---|
+| `Duty.WalkTo` | `Vector3` 位置 | `string` | 走到这一点。空的是出发了，不然是走不了的原因 |
+| `Duty.Stop` | 无 | `string` | 停下。只停得了你自己叫的那一趟 |
+| `Duty.Walking` | 无 | `bool` | 正在走，或者正在算路，不管谁叫的 |
+| `Duty.Status` | 无 | `string` | 在做什么，或者怎么结束的。给人看的，不要拿来判断 |
+| `Duty.Finished` | `bool` 到没到，`string` 怎么结束的 | | 插件叫的一趟结束时会通知 |
+
+全名前面一样有 `Pathfinder.`，例如 `Pathfinder.Duty.WalkTo`。
+
+```csharp
+using System;
+using System.Numerics;
+using Dalamud.Plugin;
+
+public sealed class DutyExample : IDisposable
+{
+    private readonly PathfinderDuty pathfinder;
+
+    public DutyExample(IDalamudPluginInterface pluginInterface)
+    {
+        pathfinder = new PathfinderDuty(pluginInterface);
+        pathfinder.Finished += OnFinished;
+    }
+
+    public void Go(Vector3 position)
+    {
+        if (pathfinder.WalkTo(position) is { } why)
+        {
+            // 没出发，why 是原因，写给玩家看
+        }
+    }
+
+    private void OnFinished(bool arrived, string how)
+    {
+        // arrived 为假时，how 写着为什么。多半是门没开，过一会儿再叫
+    }
+
+    public void Dispose()
+    {
+        pathfinder.Finished -= OnFinished;
+        pathfinder.Dispose();
+    }
+}
+```
+
+它管什么，不管什么：
+
+- 只走路，只在当前这张图里走。不骑、不飞、不传送。
+- 会绕开墙、跳小坎；走得过去就不往下跳，没有别的路才跳。
+- **不躲技能，不看机制，不打怪。** 什么时候走、走到哪，由你的插件决定。
+- **不知道门开没开。** 走到关着的门前会停下，说走不过去；等门开了你再叫一次。
+- 被推走、被定住时会松手，等能动了再接着走。
+- 和别的玩家对战的地方（纷争前线、水晶冲突这些）不带路，登录、同意了也一样。
+
+要注意：
+
+- **`Duty.WalkTo` 返回空，只代表出发了。** 叫了以后人没动，先看 `Duty.Status`，再看 `Duty.Finished` 里的原因。
+- 第一次在一个副本里叫，要先读地图，会多等一两秒，这时 `Duty.Walking` 已经是真的。
+- 优雷卡、新月岛这类野外图里，两套都能用，也都不用登录。玩家自己点了去别处，你这一趟会停下，`Duty.Finished` 收到 `false`。
+- 玩家自己在副本里点了去旗子那里的时候，你叫会回“玩家自己正在用”。
+- 玩家装的是 0.5.5.0 或更早的版本时叫不动，会返回一句原因，请他更新探路者。
+
 ## 谁说了算
 
 - 玩家自己点的那一趟，插件改不了，也停不了。
@@ -141,7 +214,12 @@ public static class PathfinderPresence
 |---|---|
 | 玩家在探路者的设置里没有允许其他插件使用 | 设置里关掉了 |
 | 要在游戏主线程里调用 | 在别的线程里叫了 |
-| 在副本里，出来再走 | |
+| 在副本里，出来再走 | 副本里要用 `Duty.WalkTo`，见[副本里](#副本里) |
+| 副本里带路要先登录…… | 玩家没登录，在探路者的设置里登录 |
+| 副本里带路要先勾选…… | 玩家还没同意风险说明，在探路者的设置里 |
+| 正在确认登录，稍等一下再试 | 刚打开游戏，正在跟账号服务器确认，过几秒再叫 |
+| 对战里不带路 | |
+| 不在副本里，外面请用公开的接口 | 在外面叫了 `Duty.WalkTo`，外面用 `GoTo` |
 | 在这张图里只能去图里的地方，要去别处先退出来 | 人在新月岛这类图里，却叫它去别的图或者换服务器 |
 | 手上有事（制作、采集、交易或搬东西），做完再走 | |
 | 地图上没有插旗…… | 叫了 `GoToFlag`，但没有旗 |
@@ -214,6 +292,7 @@ public sealed class ClientExample : IDisposable
 ## 现在的状况
 
 - 国服可用，DACT 的狩猎情报已经用这套接口带路。
+- 副本里的那一套是 0.5.6.0 新开放的，还没有在游戏里完整测过。
 - 国际服只核对过程序能对上，没有在游戏里跑过。
 - 遇到不对的地方，请在这个库提 issue。
 
